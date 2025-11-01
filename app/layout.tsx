@@ -1,7 +1,7 @@
 import { ReactNode } from 'react'
 import { Inter } from 'next/font/google'
 import { getServerSession } from 'next-auth'
-import { authOptions } from './api/auth/[...nextauth]/route'
+import { authOptions } from './lib/auth'
 
 import SessionProvider from './components/SessionProvider'
 import './globals.css'

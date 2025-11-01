@@ -11,15 +11,16 @@ interface MenuItem {
   name: string;
   path: string;
   icon: LucideIcon;
+  key: string; // เพิ่ม field key
 }
 
 const menuItems: MenuItem[] = [
-  { name: 'Dashboard', path: '/dashboard', icon: Home },
-  { name: 'สร้างงานซ่อม', path: '/dashboard/create-repair', icon: Wrench },
-  { name: 'รายละเอียดงานซ่อม', path: '/dashboard/repair-details', icon: FileText },
-  { name: 'ติดตามสถานะ', path: '/dashboard/status-tracking', icon: Clock },
-  { name: 'การจัดส่ง', path: '/dashboard/shipping', icon: Truck },
-  { name: 'ปิดงานซ่อม', path: '/dashboard/close-repair', icon: Check },
+  { name: 'Dashboard', path: '/dashboard', icon: Home, key: 'dashboard' },
+  { name: 'สร้างงานซ่อม', path: '/dashboard/create-repair', icon: Wrench, key: 'create-repair' },
+  { name: 'รายการงานซ่อม', path: '/dashboard/repair-details', icon: FileText, key: 'repair-list' }, // ✅ เปลี่ยน path ให้ไปยัง repair-details
+  { name: 'ติดตามสถานะ', path: '/dashboard/status-tracking', icon: Clock, key: 'status-tracking' },
+  { name: 'การจัดส่ง', path: '/dashboard/shipping', icon: Truck, key: 'shipping' },
+  { name: 'ปิดงานซ่อม', path: '/dashboard/close-repair', icon: Check, key: 'close-repair' },
 ];
 
 const Sidebar = () => {
@@ -27,9 +28,9 @@ const Sidebar = () => {
 
   const isActive = (path: string): boolean => {
     if (path === '/dashboard') {
-      return pathname === '/dashboard';
+      // ให้ทั้ง Dashboard และ รายการงานซ่อม active เมื่ออยู่ใน /dashboard หรือ /dashboard/repair-details/...
+      return pathname === '/dashboard' || pathname.startsWith('/dashboard/repair-details/');
     }
-
     return pathname === path || pathname.startsWith(`${path}/`);
   };
 
@@ -42,7 +43,7 @@ const Sidebar = () => {
             const active = isActive(item.path);
 
             return (
-              <Tooltip.Root key={item.path}>
+              <Tooltip.Root key={item.key}> {/* ใช้ key ที่ไม่ซ้ำ */}
                 <Tooltip.Trigger asChild>
                   <Link
                     href={item.path}

@@ -66,7 +66,7 @@ const Profile = () => {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        const res = await fetch('/api/profile');
+        const res = await fetch('${NEXT_PUBLIC_API_URL}/auth/profile');
         if (res.ok) {
           const data = await res.json();
           setFormData(data);

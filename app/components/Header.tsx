@@ -1,5 +1,5 @@
 // components/Header.tsx
-'use client';
+"use client";
 
 import { Bell, User, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -14,9 +14,10 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
-import { signOut } from 'next-auth/react';
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
+import { ProfileData } from 'types/profile';
 
 import {
   Dialog,
@@ -27,29 +28,56 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
-import { ProfileData } from 'types/profile';
-
 const Header = () => {
   const [user, setUser] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const { toast } = useToast();
+  const router = useRouter();
 
   useEffect(() => {
-    const fetchProfile = async () => {
+    const loadProfile = async () => {
       try {
-        const res = await fetch('/api/profile');
-        if (res.ok) {
-          const data = await res.json();
-          setUser(data);
-        } else {
-          toast({
-            title: 'Error',
-            description: 'Failed to load user data.',
-            variant: 'destructive',
+        // 1. ดึง user จาก localStorage (ที่เก็บตอน login/register)
+        const storedUser = localStorage.getItem('user');
+        const token = localStorage.getItem('token');
+
+        if (!token) {
+          // ไม่มี token → ไปหน้า home
+          router.push('/');
+          return;
+        }
+
+        if (storedUser) {
+          // มี user ใน localStorage → ใช้ทันที
+          const parsedUser = JSON.parse(storedUser);
+          setUser(parsedUser);
+          setLoading(false);
+        }
+
+        // 2. (ทางเลือก) ดึง user จาก API เพื่อความสดใหม่
+        if (process.env.NEXT_PUBLIC_API_URL) {
+          const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/profile`, {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
           });
+
+          if (res.ok) {
+            const apiUser = await res.json();
+            setUser(apiUser);
+            // อัปเดต localStorage ด้วยข้อมูลล่าสุด
+            localStorage.setItem('user', JSON.stringify(apiUser));
+          } else {
+            toast({
+              title: 'Error',
+              description: 'Failed to load user data.',
+              variant: 'destructive',
+            });
+          }
         }
       } catch (err) {
+        console.error('Profile load error:', err);
         toast({
           title: 'Error',
           description: 'Network error.',
@@ -60,8 +88,16 @@ const Header = () => {
       }
     };
 
-    fetchProfile();
-  }, [toast]);
+    loadProfile();
+  }, [router, toast]);
+
+  const handleLogout = () => {
+    // ลบ token และ user ออกจาก localStorage
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setLogoutDialogOpen(false);
+    router.push('/');
+  };
 
   const initials = user
     ? user.name
@@ -94,10 +130,7 @@ const Header = () => {
             </Button>
             <Button
               variant="destructive"
-              onClick={() => {
-                setLogoutDialogOpen(false);
-                signOut({ callbackUrl: '/' });
-              }}
+              onClick={handleLogout}
               className="flex-1 bg-red-600 hover:bg-red-700"
             >
               ออกจากระบบ
@@ -171,14 +204,18 @@ const Header = () => {
                   className="flex items-center gap-2 text-white hover:bg-[#102A54]/30 hover:text-[#3FA9F5]"
                 >
                   <Avatar className="h-9 w-9 border-2 border-[#3FA9F5]/50">
-                    <AvatarImage src={user?.avatar || '/api/placeholder/36/36'} />
+                    <AvatarImage src={user?.avatar || undefined} alt="Profile" />
                     <AvatarFallback className="bg-[#102A54] text-white font-semibold">
                       {initials}
                     </AvatarFallback>
                   </Avatar>
                   <div className="hidden md:block text-left">
-                    <p className="text-sm font-medium">{user?.name || 'Loading...'}</p>
-                    <p className="text-xs text-[#3FA9F5]">{user?.role || 'User'}</p>
+                    <p className="text-sm font-medium">
+                      {loading ? 'Loading...' : user?.name || 'User'}
+                    </p>
+                    <p className="text-xs text-[#3FA9F5]">
+                      {loading ? '...' : user?.role || 'User'}
+                    </p>
                   </div>
                 </Button>
               </DropdownMenuTrigger>

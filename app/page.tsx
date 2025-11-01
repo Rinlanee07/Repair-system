@@ -5,8 +5,6 @@ import { Button } from "@/components/ui/button";
 import { 
   Wrench, Menu, X, ArrowRight
 } from "lucide-react";
-
-// Import Forms จริงที่มี logic
 import LoginForm from "@/components/LoginForm";
 import RegisterForm from "@/components/RegisterForm";
 
@@ -40,10 +38,10 @@ export default function HomePage() {
         {/* Left Side - Text */}
         <div className="lg:w-1/2 space-y-8">
           <h1 className="text-5xl md:text-7xl font-bold leading-tight">
-            <span className="text-[#0A2463]">ระบบแจ้งซ่อมปริ้นเตอร์</span>
+            <span className="text-[#0A2463]">ระบบแจ้งซ่อม</span>
           </h1>
           <p className="text-xl text-[#1F1F1F] max-w-lg">
-            รายงานปัญหาปริ้นเตอร์ได้ทันที ติดตามสถานะการซ่อม และรับการแจ้งเตือนเมื่อซ่อมเสร็จ!
+            รายงานปัญหาได้ทันที ติดตามสถานะการซ่อม และรับการแจ้งเตือนเมื่อซ่อมเสร็จ!
           </p>
           <div className="flex items-center space-x-4">
             <div className="flex items-center space-x-2 text-sm text-[#3FA9F5]">
@@ -60,14 +58,12 @@ export default function HomePage() {
         {/* Right Side - Login/Register Card */}
         <div className="lg:w-1/2 flex justify-center">
           <div className="relative w-full max-w-md">
-            {/* ไอคอนซ่อมแซม (แทน Rocket) */}
             <div className="flex justify-center mb-6">
               <div className="w-20 h-20 bg-[#3FA9F5] rounded-full flex items-center justify-center">
                 <Wrench className="h-10 w-10 text-white" />
               </div>
             </div>
 
-            {/* Toggle between Login and Register */}
             <div className="bg-white text-[#1F1F1F] rounded-2xl shadow-lg p-8 border border-[#D9DEE8]">
               {isLoginView ? (
                 <LoginForm 
@@ -80,16 +76,7 @@ export default function HomePage() {
               )}
             </div>
 
-            {/* Small hint below form */}
-            <p className="mt-4 text-center text-[#1F1F1F] text-sm">
-              {isLoginView ? "ยังไม่มีบัญชี? " : "มีบัญชีอยู่แล้ว? "}
-              <button 
-                onClick={() => setIsLoginView(!isLoginView)}
-                className="text-[#3FA9F5] hover:underline font-medium"
-              >
-                {isLoginView ? "สมัครสมาชิก" : "เข้าสู่ระบบ"}
-              </button>
-            </p>
+            
           </div>
         </div>
 

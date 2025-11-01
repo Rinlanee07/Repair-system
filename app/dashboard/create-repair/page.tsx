@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,12 +22,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Upload, X, CheckCircle, Printer, FileText, Sparkles, User, Loader2 } from "lucide-react";
+import { apiClient } from "@/lib/api-client";
+import { Upload, X, CheckCircle, Printer, FileText, User, Loader2 } from "lucide-react";
 
 const CreateRepair = () => {
+  // token: undefined = still checking, null = not logged in, string = token
+  const [token, setToken] = useState<string | null | undefined>(undefined);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [attachments, setAttachments] = useState<File[]>([]);
-  const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +49,45 @@ const CreateRepair = () => {
   const [accessories, setAccessories] = useState("");
   const [contactInfo, setContactInfo] = useState("");
   const [notes, setNotes] = useState("");
+  const [organizations, setOrganizations] = useState<Array<{id: number, name: string}>>([]);
+  const [selectedOrganization, setSelectedOrganization] = useState<string>("");
+
+  // ดึง token และข้อมูล user จาก localStorage เมื่อ component mount
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const storedToken = localStorage.getItem('token');
+      setToken(storedToken);
+
+      // ดึงข้อมูล user และ check role
+      const storedUserRaw = localStorage.getItem('user');
+      try {
+        const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+        if (storedUser?.role === 'ADMIN') {
+          // ถ้าเป็น ADMIN ให้โหลดรายชื่อร้าน
+          const loadOrganizations = async () => {
+            try {
+              const response = await apiClient.getOrganizations(storedToken!);
+              if (response.error) {
+                console.error('Failed to load organizations:', response.error);
+                return;
+              }
+              if (response.data?.organizations) {
+                setOrganizations(response.data.organizations);
+              }
+            } catch (error) {
+              console.error('Failed to load organizations:', error);
+            }
+          };
+          loadOrganizations();
+        } else if (storedUser?.organizationId) {
+          // ถ้าเป็น MEMBER และมี organizationId อยู่แล้ว
+          setSelectedOrganization(storedUser.organizationId.toString());
+        }
+      } catch (e) {
+        console.error('Error parsing user data:', e);
+      }
+    }
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,32 +97,41 @@ const CreateRepair = () => {
   };
 
   const uploadFile = async (file: File): Promise<string> => {
+    if (!token) {
+      throw new Error('ไม่พบ token กรุณาล็อกอินใหม่');
+    }
+
     console.log('Uploading file:', {
       name: file.name,
       type: file.type,
       size: file.size
     });
 
-    const formData = new FormData();
-    formData.append('file', file);
-
-    const response = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      console.error('Upload error:', errorData);
-      throw new Error(errorData.error || 'เกิดข้อผิดพลาดในการอัพโหลดไฟล์');
+    const response = await apiClient.uploadFile(token, file);
+    
+    if (response.error) {
+      console.error('Upload error:', response.error);
+      throw new Error(response.error);
     }
 
-    const data = await response.json();
-    console.log('Upload success:', data);
-    return data.url;
+    console.log('Upload success:', response.data);
+    return response.data!.url;
   };
 
   const handleConfirm = async () => {
+    if (!token) {
+      setError('กรุณาล็อกอินก่อนสร้างคำขอซ่อม');
+      return;
+    }
+
+    const finalPrinterModel = printerModel === "other" ? customModel : printerModel;
+    
+    // ตรวจสอบฟิลด์จำเป็น
+    if (!finalPrinterModel || !serialNumber || !customerName || !customerPhone || !issueDesc) {
+      setError('กรุณากรอกข้อมูลให้ครบ: รุ่นเครื่อง, เลขซีเรียล, ชื่อลูกค้า, เบอร์โทร, และอาการ');
+      return;
+    }
+
     setIsSubmitting(true);
     setError(null);
     setSuccess(null);
@@ -104,34 +154,91 @@ const CreateRepair = () => {
         }
       }
 
-      // ส่งข้อมูลไปยัง API
-      const response = await fetch('/api/repair-requests', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          printerModel: isOtherModel ? customModel : printerModel,
-          serialNumber,
-          customerName,
-          customerPhone,
-          customerEmail,
-          customerAddress,
-          issueDesc,
-          accessories,
-          contactInfo,
-          notes,
-          images: imageUrls
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'เกิดข้อผิดพลาดในการสร้างคำขอซ่อม');
+      // ตรวจสอบการเลือกร้านสำหรับ ADMIN
+      const storedUserRaw = typeof window !== 'undefined' ? localStorage.getItem('user') : null;
+      let storedUser: any = null;
+      try {
+        storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+      } catch (e) {
+        console.error('Error parsing user data:', e);
+        storedUser = null;
       }
 
-      const data = await response.json();
-      setSuccess(`สร้างคำขอซ่อมเรียบร้อยแล้ว (ID: ${data.repairRequestId})`);
+      // If user info is not present in localStorage, try fetching profile from API
+      if (!storedUser && token) {
+        try {
+          const profileRes = await apiClient.getProfile(token);
+          if (!profileRes.error && profileRes.data) {
+            storedUser = profileRes.data;
+            // persist for subsequent actions
+            try { localStorage.setItem('user', JSON.stringify(storedUser)); } catch {}
+            if (storedUser.organizationId) setSelectedOrganization(storedUser.organizationId.toString());
+          }
+        } catch (err) {
+          console.error('Failed to fetch profile:', err);
+        }
+      }
+
+      // ตรวจสอบว่าต้องมี organizationId — do NOT throw; set UI error instead
+      if (storedUser?.role === 'ADMIN') {
+        if (!selectedOrganization) {
+          setError('กรุณาเลือกร้านที่จะสร้างคำขอซ่อม');
+          setIsSubmitting(false);
+          return;
+        }
+      } else if (!storedUser?.organizationId) {
+        setError('คุณไม่ได้สังกัดร้าน กรุณาติดต่อผู้ดูแลระบบ');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const payload: any = {
+        printerModel: finalPrinterModel,
+        serialNumber,
+        customerName,
+        customerPhone,
+        customerEmail,
+        customerAddress: customerAddress || undefined,
+        issueDesc,
+        accessories: accessories || undefined,
+        contactInfo: contactInfo || undefined,
+        notes: notes || undefined,
+        images: imageUrls,
+        // ใช้ organizationId จาก selection สำหรับ ADMIN หรือจาก user data สำหรับ MEMBER
+        organizationId: storedUser?.role === 'ADMIN' 
+          ? parseInt(selectedOrganization)
+          : storedUser?.organizationId
+      };
+
+      // ส่งข้อมูลไปยัง API
+      const response = await apiClient.createRepairRequest(token, payload);
+
+      if (response.error) {
+        // map common server message to friendlier UI message
+        if (response.error === 'Forbidden') {
+          const storedUserRaw2 = typeof window !== 'undefined' ? localStorage.getItem('user') : null;
+          let storedUser2: any = null;
+          try {
+            storedUser2 = storedUserRaw2 ? JSON.parse(storedUserRaw2) : null;
+          } catch (e) {
+            storedUser2 = null;
+          }
+
+          if (storedUser2?.role === 'ADMIN') {
+            setError('กรุณาเลือกร้านที่ต้องการสร้างคำขอซ่อม');
+          } else {
+            setError('คุณไม่มีสิทธิ์ในการสร้างคำขอซ่อม เนื่องจากไม่ได้สังกัดร้าน กรุณาติดต่อผู้ดูแลระบบ');
+          }
+          setIsSubmitting(false);
+          return;
+        }
+
+        setError(response.error);
+        setIsSubmitting(false);
+        return;
+      }
+
+      setSuccess(`สร้างคำขอซ่อมเรียบร้อยแล้ว (ID: ${response.data!.repairRequestId})`);
       setShowConfirmation(false);
       
       // รีเซ็ตฟอร์ม
@@ -161,7 +268,6 @@ const CreateRepair = () => {
     setContactInfo("");
     setNotes("");
     setAttachments([]);
-    setUploadedImages([]);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,16 +281,7 @@ const CreateRepair = () => {
       const fileExtension = file.name.split('.').pop()?.toLowerCase();
       const isValidMimeType = allowedTypes.includes(file.type);
       const isValidExtension = fileExtension && allowedExtensions.includes(fileExtension);
-      
-      if (!isValidMimeType && !isValidExtension) {
-        console.warn('Invalid file type:', {
-          name: file.name,
-          type: file.type,
-          extension: fileExtension
-        });
-        return false;
-      }
-      return true;
+      return isValidMimeType || (isValidExtension && file.type === '');
     });
     
     if (validFiles.length !== files.length) {
@@ -200,6 +297,18 @@ const CreateRepair = () => {
 
   const isOtherModel = printerModel === "other";
   const isOtherBrand = printerBrand === "other";
+
+  // แสดง loading ขณะกำลังตรวจสอบ token (undefined = กำลังโหลด)
+  if (token === undefined) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <Loader2 className="h-8 w-8 animate-spin mx-auto text-blue-600 mb-4" />
+          <p className="text-gray-600">กำลังตรวจสอบสิทธิ์...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-cyan-50 to-teal-50 p-6">
@@ -247,6 +356,24 @@ const CreateRepair = () => {
                   Printer Information
                   <Badge variant="outline" className="bg-red-50 text-red-600 border-red-200">Required</Badge>
                 </h2>
+                {/* Organization Selector for ADMIN */}
+                {organizations.length > 0 && (
+                  <div className="mb-4">
+                    <Label htmlFor="organization" className="text-sm font-semibold text-red-800">Select Organization *</Label>
+                    <Select value={selectedOrganization} onValueChange={setSelectedOrganization}>
+                      <SelectTrigger className="border-2 border-red-300 focus:border-red-500 focus:ring-2 focus:ring-red-200">
+                        <SelectValue placeholder="Select organization (Required for admin)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {organizations.map((org) => (
+                          <SelectItem key={org.id} value={org.id.toString()}>
+                            {org.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="serial" className="text-sm font-semibold text-blue-800">Serial Number *</Label>
@@ -264,7 +391,6 @@ const CreateRepair = () => {
                     <Select
                       value={printerModel}
                       onValueChange={setPrinterModel}
-                      required={!isOtherModel}
                     >
                       <SelectTrigger className="border-2 border-blue-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200">
                         <SelectValue placeholder="Select printer model" />

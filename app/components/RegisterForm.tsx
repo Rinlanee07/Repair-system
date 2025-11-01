@@ -1,8 +1,10 @@
+// app/components/RegisterForm.tsx
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+
+type UserType = 'student' | 'officer';
 
 export default function RegisterForm({
   onSwitchToLogin,
@@ -12,29 +14,59 @@ export default function RegisterForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [userType, setUserType] = useState<UserType>("student");
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError(null);
+
     try {
-      const res = await fetch("/api/auth/signup", {
+      // สร้าง payload
+      const payload: any = {
+        name,
+        email,
+        password,
+      };
+
+      // ถ้าเป็น officer → ส่ง flag
+      if (userType === 'officer') {
+        payload.isOfficer = true;
+      }
+      // student → ไม่ต้องส่งอะไรเพิ่ม (default เป็น MEMBER)
+
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/register`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
+
+      const text = await res.text();
+      let data: any;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (parseError) {
+        throw new Error(`Invalid JSON response: ${text.substring(0, 100)}`);
+      }
 
       if (res.ok) {
-        alert("สมัครสมาชิกเรียบร้อย! คุณจะถูกนำทางสู่แดชบอร์ด");
-        router.push("/dashboard");
+        const { token, user } = data;
+        if (!token || !user) {
+          throw new Error("Missing token or user in response");
+        }
+        localStorage.setItem("token", token);
+        localStorage.setItem("user", JSON.stringify(user));
+        window.location.href = "/dashboard";
       } else {
-        alert(data.error || "เกิดข้อผิดพลาดในการสมัคร");
+        setError(data.message || data.error || "สมัครไม่สำเร็จ");
       }
-    } catch (err) {
-      console.error(err);
-      alert("เกิดข้อผิดพลาด กรุณาลองใหม่");
+    } catch (err: any) {
+      console.error("Registration error:", err);
+      setError(err.message || "เกิดข้อผิดพลาดระหว่างสมัครสมาชิก");
     } finally {
       setLoading(false);
     }
@@ -43,6 +75,13 @@ export default function RegisterForm({
   return (
     <div className="bg-white rounded-xl shadow-xl p-6 w-96">
       <h2 className="text-2xl font-semibold text-center mb-5">สมัครสมาชิก</h2>
+
+      {error && (
+        <div className="mb-4 p-3 bg-red-100 text-red-700 rounded-lg text-sm text-center">
+          {error}
+        </div>
+      )}
+
       <form onSubmit={handleRegister} className="flex flex-col gap-4">
         <input
           type="text"
@@ -50,7 +89,7 @@ export default function RegisterForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           required
-          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400 transition"
+          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400"
         />
         <input
           type="email"
@@ -58,7 +97,7 @@ export default function RegisterForm({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
-          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400 transition"
+          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400"
         />
         <input
           type="password"
@@ -66,12 +105,24 @@ export default function RegisterForm({
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
-          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400 transition"
+          minLength={6}
+          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400"
         />
+
+        {/* ✅ เปลี่ยนเป็นเลือกเฉพาะ student/officer */}
+        <select
+          value={userType}
+          onChange={(e) => setUserType(e.target.value as UserType)}
+          className="border border-gray-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-green-400"
+        >
+          <option value="student">นักศึกษาฝึกงาน</option>
+          <option value="officer">เจ้าหน้าที่</option>
+        </select>
+
         <Button
           type="submit"
           disabled={loading}
-          className="bg-green-500 hover:bg-green-600 text-white py-3 rounded-lg transition"
+          className="bg-green-500 hover:bg-green-600 text-white py-3 rounded-lg"
         >
           {loading ? "กำลังสมัคร..." : "Register"}
         </Button>

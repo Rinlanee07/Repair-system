@@ -4,6 +4,10 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
+import 'react-datepicker/dist/react-datepicker.css';
+import { th } from 'date-fns/locale';
+import DatePicker from 'react-datepicker';
+import { apiClient, RepairRequest } from "@/lib/api-client";
 import {
   Wrench,
   Plus,
@@ -14,15 +18,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-type Repair = {
-  id: number;
-  serialNumber: string;
-  printerModel: string;
-  customer: { name: string | null; email: string };
-  status: string;
-  requestDate: string;
-};
-
 type StatusCounts = {
   PENDING: number;
   IN_PROGRESS: number;
@@ -32,31 +27,70 @@ type StatusCounts = {
 };
 
 const DashboardClient = ({ statusCounts }: { statusCounts: StatusCounts }) => {
-  const [repairs, setRepairs] = useState<Repair[]>([]);
-  const [startDate, setStartDate] = useState<string>("");
-  const [endDate, setEndDate] = useState<string>("");
+  const [token, setToken] = useState<string | null>(null);
+  const [repairs, setRepairs] = useState<RepairRequest[]>([]);
+  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [endDate, setEndDate] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchRepairs = async () => {
-    setLoading(true);
-    const url = new URL("/api/repair-requests", window.location.origin);
-    if (startDate) url.searchParams.set("startDate", startDate);
-    if (endDate) url.searchParams.set("endDate", endDate);
+    console.log(">>> เริ่ม fetchRepairs...");
+    if (!token) {
+      console.log(">>> ไม่มี token, ยกเลิก");
+      setLoading(false);
+      return;
+    }
 
+    setLoading(true);
     try {
-      const res = await fetch(url.toString());
-      const data = await res.json();
-      setRepairs(data);
+      console.log(">>> เรียก apiClient.getRepairRequests...");
+
+      // แปลง Date → string รูปแบบ YYYY-MM-DD (ค.ศ.)
+      const startStr = startDate 
+        ? startDate.toISOString().split('T')[0] 
+        : undefined;
+
+      const endStr = endDate 
+        ? endDate.toISOString().split('T')[0] 
+        : undefined;
+
+      const response = await apiClient.getRepairRequests(token, {
+        startDate: startStr,
+        endDate: endStr,
+      });
+      
+      console.log(">>> ได้รับ response จาก API:", response);
+      
+      if (response.error) {
+        console.error("Error fetching repairs:", response.error);
+        setRepairs([]);
+      } else {
+        setRepairs(response.data || []);
+      }
     } catch (err) {
-      console.error(err);
+      console.error(">>> เกิด error ขณะ fetch repairs:", err);
       setRepairs([]);
     } finally {
+      console.log(">>> เสร็จสิ้น fetchRepairs");
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchRepairs();
+    console.log(">>> DashboardClient: useEffect ถูกเรียก");
+    
+    if (typeof window !== 'undefined') {
+      const storedToken = localStorage.getItem("token");
+      console.log(">>> Token จาก localStorage:", storedToken);
+      setToken(storedToken);
+      if (storedToken) {
+        fetchRepairs();
+      } else {
+        setLoading(false);
+      }
+    } else {
+      console.log(">>> ยังอยู่ใน server side (ไม่น่าจะเกิด)");
+    }
   }, []);
 
   const getStatusColor = (status: string) => {
@@ -127,8 +161,8 @@ const DashboardClient = ({ statusCounts }: { statusCounts: StatusCounts }) => {
   };
 
   const clearFilter = () => {
-    setStartDate("");
-    setEndDate("");
+    setStartDate(null);
+    setEndDate(null);
     fetchRepairs();
   };
 
@@ -193,20 +227,30 @@ const DashboardClient = ({ statusCounts }: { statusCounts: StatusCounts }) => {
           <form onSubmit={handleFilter} className="flex flex-col sm:flex-row gap-4 items-end">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">วันที่เริ่มต้น</label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+              <DatePicker
+                selected={startDate}
+                onChange={(date) => setStartDate(date)}
+                dateFormat="dd MMMM yyyy"
+                locale={th}
+                placeholderText="เลือกวันที่"
                 className="px-3 py-2 border border-slate-300 rounded-lg w-full sm:w-auto"
+                showYearDropdown
+                showMonthDropdown
+                dropdownMode="select"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">วันที่สิ้นสุด</label>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+              <DatePicker
+                selected={endDate}
+                onChange={(date) => setEndDate(date)}
+                dateFormat="dd MMMM yyyy"
+                locale={th}
+                placeholderText="เลือกวันที่"
                 className="px-3 py-2 border border-slate-300 rounded-lg w-full sm:w-auto"
+                showYearDropdown
+                showMonthDropdown
+                dropdownMode="select"
               />
             </div>
             <div className="flex gap-2">

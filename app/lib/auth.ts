@@ -1,10 +1,6 @@
 // lib/auth.ts
 import type { NextAuthOptions } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { PrismaClient } from "app/generated/prisma"; // ✅ ใช้ path แบบ alias
-import bcrypt from "bcryptjs";
-
-const prisma = new PrismaClient();
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -16,24 +12,44 @@ export const authOptions: NextAuthOptions = {
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
-        const user = await prisma.user.findUnique({ where: { email: credentials.email } });
-        if (!user) return null;
-        const valid = await bcrypt.compare(credentials.password, user.password);
-        if (!valid) return null;
-        // ✅ ตอนนี้ TypeScript รู้ว่า user มี role, phone
-        return {
-          id: String(user.id),
-          name: user.name || user.email,
-          email: user.email,
-          role: user.role,
-          phone: user.phone || null,
-          image: user.image || null,
-        };
+        
+        try {
+          const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/login`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              email: credentials.email,
+              password: credentials.password,
+            }),
+          });
+
+          if (!response.ok) {
+            return null;
+          }
+
+          const data = await response.json();
+          const { user, token } = data;
+          
+          return {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            phone: user.phone || null,
+            image: user.image || null,
+            accessToken: token, // Store the JWT token
+          };
+        } catch (error) {
+          console.error("Auth error:", error);
+          return null;
+        }
       },
     }),
   ],
   session: { strategy: "jwt" },
-  pages: { signIn: "/login" },
+  pages: { signIn: "/" },
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
@@ -41,6 +57,7 @@ export const authOptions: NextAuthOptions = {
         token.role = user.role;
         token.name = user.name;
         token.phone = user.phone;
+        token.accessToken = (user as any).accessToken;
       }
       return token;
     },
@@ -50,6 +67,7 @@ export const authOptions: NextAuthOptions = {
         session.user.role = token.role as string;
         session.user.name = token.name as string;
         session.user.phone = token.phone as string | null;
+        (session as any).accessToken = token.accessToken;
       }
       return session;
     },

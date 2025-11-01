@@ -1,72 +1,77 @@
-import { NextRequest, NextResponse } from "next/server";
-import { PrismaClient } from "../../generated/prisma";
-import { getToken } from "next-auth/jwt";
+import { NextResponse } from 'next/server';
 
-const prisma = new PrismaClient();
+export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
-	const token: any = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-	const role = token?.role as string | undefined;
-	const userId = token?.id as string | number | undefined;
+type RepairRequestBody = {
+  printerModel: string;
+  serialNumber?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerAddress?: string;
+  issueDesc: string;
+  accessories?: string;
+  contactInfo?: string;
+  notes?: string;
+  images?: string[];
+};
 
-	let where: any = {};
-	if (role === "MEMBER") {
-		where = { customerId: Number(userId) || -1 };
-	}
-	// SHOP/TECHNICIAN/ADMIN see all for now; extend with shop scoping if needed
+const DATA_DIR = 'data';
+const FILE_PATH = `${DATA_DIR}/repairs.json`;
 
-	const repairs = await prisma.repairRequest.findMany({
-		where,
-		include: {
-			customer: true,
-			details: { include: { parts: true, technician: true } },
-			shipping: true,
-			closedJob: true,
-		},
-		orderBy: { requestDate: "desc" },
-	});
-	return NextResponse.json(repairs);
+async function ensureDataFile() {
+  const fs = await import('fs/promises');
+  const path = await import('path');
+  const dir = path.join(process.cwd(), DATA_DIR);
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(process.cwd(), FILE_PATH);
+  try {
+    await fs.access(file);
+  } catch {
+    await fs.writeFile(file, JSON.stringify({ repairs: [] }, null, 2));
+  }
 }
 
-export async function POST(req: NextRequest) {
-	const token: any = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-	const role = token?.role as string | undefined;
-	const userId = token?.id as string | number | undefined;
+export async function POST(req: Request) {
+  try {
+    await ensureDataFile();
+    const body = await req.json() as RepairRequestBody;
 
-	const form = await req.formData();
-	const printerModel = String(form.get("printerModel") || "").trim();
-	const serialNumber = String(form.get("serialNumber") || "").trim();
-	const address = String(form.get("address") || "").trim();
-	const issueDesc = String(form.get("issueDesc") || "").trim();
-	const accessories = form.get("accessories") ? String(form.get("accessories")) : null;
-	const requestDateIso = String(form.get("requestDate") || new Date().toISOString());
-	const contactInfo = form.get("contactInfo") ? String(form.get("contactInfo")) : null;
+    if (!body || !body.issueDesc) {
+      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    }
 
-	if (!printerModel || !serialNumber || !issueDesc) {
-		return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-	}
+    const fs = await import('fs/promises');
+    const path = await import('path');
+    const file = path.join(process.cwd(), FILE_PATH);
 
-	let customerId = Number(form.get("customerId"));
-	if (role === "MEMBER") customerId = Number(userId);
-	if (!customerId || Number.isNaN(customerId)) {
-		return NextResponse.json({ error: "missing_customer" }, { status: 400 });
-	}
+    const content = await fs.readFile(file, 'utf-8');
+    const json = JSON.parse(content);
+    const repairs = Array.isArray(json.repairs) ? json.repairs : [];
 
-	const created = await prisma.repairRequest.create({
-		data: {
-			printerModel,
-			serialNumber,
-			customerId,
-			address: address || null,
-			issueDesc,
-			accessories,
-			requestDate: new Date(requestDateIso),
-			contactInfo,
-			status: "PENDING",
-		},
-	});
+    const newId = repairs.length > 0 ? repairs[repairs.length - 1].id + 1 : 1;
+    const newRepair = {
+      id: newId,
+      printerModel: body.printerModel,
+      serialNumber: body.serialNumber || null,
+      customerName: body.customerName || null,
+      customerPhone: body.customerPhone || null,
+      customerEmail: body.customerEmail || null,
+      customerAddress: body.customerAddress || null,
+      issueDesc: body.issueDesc,
+      accessories: body.accessories || null,
+      contactInfo: body.contactInfo || null,
+      notes: body.notes || null,
+      images: body.images || [],
+      requestDate: new Date().toISOString(),
+      status: 'PENDING',
+    };
 
-	// Image uploads are skipped; integrate storage and create RepairImage records here later
+    repairs.push(newRepair);
+    await fs.writeFile(file, JSON.stringify({ repairs }, null, 2));
 
-	return NextResponse.json({ id: created.id }, { status: 201 });
-} 
+    return NextResponse.json({ data: { repairRequestId: newId } });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to create repair' }, { status: 500 });
+  }
+}

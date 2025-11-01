@@ -1,84 +1,34 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
-import { existsSync, mkdirSync } from 'fs';
+import { NextResponse } from 'next/server';
 
-export async function POST(request: NextRequest) {
+export const runtime = 'nodejs';
+
+export async function POST(request: Request) {
   try {
-    const data = await request.formData();
-    const file: File | null = data.get('file') as unknown as File;
+    const formData = await request.formData();
+    const file = formData.get('file') as unknown as File | null;
 
     if (!file) {
-      return NextResponse.json({ error: 'ไม่พบไฟล์' }, { status: 400 });
+      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
-    // ตรวจสอบประเภทไฟล์ - ใช้การตรวจสอบที่ยืดหยุ่นมากขึ้น
-    const allowedTypes = [
-      'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
-      'application/pdf'
-    ];
-    
-    // ตรวจสอบ MIME type และ file extension
-    const fileExt = file.name.split('.').pop()?.toLowerCase();
-    const allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf'];
-    
-    const isValidMimeType = allowedTypes.includes(file.type);
-    const isValidExtension = fileExt && allowedExtensions.includes(fileExt);
-    
-    if (!isValidMimeType && !isValidExtension) {
-      console.log('File type check failed:', {
-        mimeType: file.type,
-        extension: fileExt,
-        fileName: file.name
-      });
-      
-      return NextResponse.json(
-        { error: 'ประเภทไฟล์ไม่ถูกต้อง อนุญาตเฉพาะ JPG, PNG, GIF, WEBP, PDF' },
-        { status: 400 }
-      );
-    }
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
 
-    // ตรวจสอบขนาดไฟล์ (5MB)
-    const maxSize = 5 * 1024 * 1024;
-    if (file.size > maxSize) {
-      return NextResponse.json(
-        { error: 'ขนาดไฟล์ใหญ่เกินไป (สูงสุด 5MB)' },
-        { status: 400 }
-      );
-    }
+    const path = await import('path');
+    const fs = await import('fs/promises');
 
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
+    const uploadsDir = path.join(process.cwd(), 'public', 'uploads');
+    await fs.mkdir(uploadsDir, { recursive: true });
 
-    // สร้างโฟลเดอร์ uploads ถ้าไม่มี
-    const uploadsDir = join(process.cwd(), 'public', 'uploads');
-    if (!existsSync(uploadsDir)) {
-      mkdirSync(uploadsDir, { recursive: true });
-    }
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fileName = `${Date.now()}-${safeName}`;
+    const filePath = path.join(uploadsDir, fileName);
 
-    // สร้างชื่อไฟล์ที่ไม่ซ้ำ
-    const timestamp = Date.now();
-    const fileExtension = file.name.split('.').pop();
-    const fileName = `${timestamp}-${Math.random().toString(36).substring(2)}.${fileExtension}`;
-    const filePath = join(uploadsDir, fileName);
+    await fs.writeFile(filePath, buffer);
 
-    await writeFile(filePath, buffer);
-
-    // ส่งกลับ URL ของไฟล์
-    const fileUrl = `/uploads/${fileName}`;
-    
-    return NextResponse.json({
-      success: true,
-      url: fileUrl,
-      fileName: file.name,
-      size: file.size
-    });
-
-  } catch (error) {
-    console.error('Error uploading file:', error);
-    return NextResponse.json(
-      { error: 'เกิดข้อผิดพลาดในการอัพโหลดไฟล์' },
-      { status: 500 }
-    );
+    const url = `/uploads/${fileName}`;
+    return NextResponse.json({ data: { url, fileName, size: buffer.length } });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Upload failed' }, { status: 500 });
   }
 }
